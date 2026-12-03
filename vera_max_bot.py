@@ -119,6 +119,21 @@ validate_core_config()
 openai_client = AsyncOpenAI(api_key=OPENAI_KEY)
 claude_client = anthropic.Anthropic(api_key=ANTHROPIC_KEY, timeout=45.0)
 
+
+def _anthropic_text(message) -> str:
+    """Read only public text blocks from an Anthropic response."""
+    parts = []
+    for block in message.content:
+        if getattr(block, "type", None) != "text":
+            continue
+        value = getattr(block, "text", None)
+        if isinstance(value, str) and value.strip():
+            parts.append(value)
+    if not parts:
+        raise ValueError("Anthropic response has no text blocks")
+    return "\n".join(parts)
+
+
 # ========== MAX API ==========
 async def max_request(method, endpoint, data=None, strict=False):
     headers = {
@@ -1182,7 +1197,7 @@ async def generate_sunday_companion_explanation(sunday_date: date, reading: dict
     )
     msg = await asyncio.to_thread(
         claude_client.messages.create,
-        model="claude-sonnet-4-5",
+        model="claude-sonnet-5-5",
         max_tokens=900,
         system=(
             "Ты — тёплый автор православного проекта «С верой», помогаешь человеку спокойно подготовиться "
@@ -1191,7 +1206,7 @@ async def generate_sunday_companion_explanation(sunday_date: date, reading: dict
         ),
         messages=[{"role": "user", "content": prompt}],
     )
-    text = msg.content[0].text.strip()
+    text = _anthropic_text(msg).strip()
     m = re.search(r'\{.*\}', text, re.S)
     data = json.loads(m.group(0) if m else text)
     return {
@@ -2297,7 +2312,7 @@ async def ask_claude(question, depth="medium"):
     try:
         msg = await asyncio.to_thread(
             claude_client.messages.create,
-            model="claude-sonnet-4-5",
+            model="claude-sonnet-5-5",
             max_tokens=max_tok,
             system=(
                 "Ты справочный православный помощник, но не священник. "
@@ -2309,7 +2324,7 @@ async def ask_claude(question, depth="medium"):
             ),
             messages=[{"role": "user", "content": question}],
         )
-        return msg.content[0].text
+        return _anthropic_text(msg)
     except Exception as e:
         logging.error(f"Ошибка Claude: {e}")
         record_critical_error("claude_max", e)
@@ -2758,7 +2773,7 @@ async def ask_situation_review(situation_text):
     try:
         msg = await asyncio.to_thread(
             claude_client.messages.create,
-            model="claude-sonnet-4-5",
+            model="claude-sonnet-5-5",
             max_tokens=900,
             system=(
                 "Ты бережный православный помощник, но не священник и не духовник. "
@@ -2778,7 +2793,7 @@ async def ask_situation_review(situation_text):
             ),
             messages=[{"role": "user", "content": situation_text[:3500]}],
         )
-        return msg.content[0].text
+        return _anthropic_text(msg)
     except Exception as e:
         logging.error(f"Ошибка разбора ситуации MAX: {e}")
         record_critical_error("situation_review_max", e)
@@ -3804,12 +3819,12 @@ async def handle_callback(chat_id, user_id, payload, first_name=""):
         try:
             msg = await asyncio.to_thread(
                 claude_client.messages.create,
-                model="claude-sonnet-4-5",
+                model="claude-sonnet-5-5",
                 max_tokens=600,
                 system="Ты православный помощник. Напиши пример краткого личного молитвенного обращения к святому, 8-12 строк. Не выдавай текст за утверждённую церковную молитву. Начни с обращения и закончи словом Аминь.",
                 messages=[{"role": "user", "content": f"Напиши молитву святому: {name}"}]
             )
-            prayer_text = msg.content[0].text
+            prayer_text = _anthropic_text(msg)
             conn2 = db_connect()
             conn2.execute("INSERT OR REPLACE INTO patron_prayers_cache (name, prayer) VALUES (?,?)", (name_lower, prayer_text))
             conn2.commit()
@@ -4509,7 +4524,7 @@ async def handle_text(chat_id, user_id, text, first_name=""):
         try:
             msg = await asyncio.to_thread(
                 claude_client.messages.create,
-                model="claude-sonnet-4-5",
+                model="claude-sonnet-5-5",
                 max_tokens=600,
                 system=(
                     "Ты православный помощник. Составь пример личного молитвенного обращения своими словами "
@@ -4519,7 +4534,7 @@ async def handle_text(chat_id, user_id, text, first_name=""):
                 ),
                 messages=[{"role": "user", "content": f"Составь молитву для: {text}"}]
             )
-            prayer_text = msg.content[0].text
+            prayer_text = _anthropic_text(msg)
             await send_message(chat_id,
                 "🙏 Молитвенное обращение за тебя\n\nЭто пример молитвы своими словами:\n\n" + prayer_text,
                 [[btn("🙏 Ещё молитву", "prayer_for_me"), btn("🏠 Меню", "main_menu")]]
@@ -4810,12 +4825,12 @@ async def get_prayer_of_day_max() -> str:
     try:
         msg = await asyncio.to_thread(
             claude_client.messages.create,
-            model="claude-sonnet-4-5",
+            model="claude-sonnet-5-5",
             max_tokens=600,
             system="Ты православный справочный помощник. Пишешь только пример личного молитвенного обращения своими словами, не официальный церковный текст, не представляясь священником.",
             messages=[{"role": "user", "content": prompt}]
         )
-        prayer = clean_daily_prayer_text(msg.content[0].text)
+        prayer = clean_daily_prayer_text(_anthropic_text(msg))
         conn2 = db_connect()
         conn2.execute("INSERT OR REPLACE INTO daily_prayer_cache (date, prayer) VALUES (?,?)", (today, prayer))
         conn2.commit()
@@ -5599,14 +5614,14 @@ async def generate_channel_post(prompt, cta_key, rubric, visual_prompt_note="", 
             msg = await asyncio.wait_for(
                 asyncio.to_thread(
                     claude_client.messages.create,
-                    model="claude-sonnet-4-5",
+                    model="claude-sonnet-5-5",
                     max_tokens=520,
                     system=system_prompt,
                     messages=[{"role": "user", "content": full_prompt}],
                 ),
                 timeout=45,
             )
-            raw_text = msg.content[0].text.strip()
+            raw_text = _anthropic_text(msg).strip()
             if len(raw_text) < 60:
                 raise RuntimeError("AI вернул слишком короткий текст")
             post_text = polish_channel_text(
