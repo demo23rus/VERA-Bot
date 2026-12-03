@@ -50,7 +50,7 @@ def test_morning_channel_generator_accepts_mixed_response(module, monkeypatch):
     calls = []
 
     def fake_create(**kwargs):
-        calls.append(kwargs["model"])
+        calls.append((kwargs["model"], kwargs["max_tokens"], kwargs["extra_body"]))
         return message
 
     async def fake_create_async(**kwargs):
@@ -75,6 +75,6 @@ def test_morning_channel_generator_accepts_mixed_response(module, monkeypatch):
     monkeypatch.setattr(module, "_channel_opening_or_closing_repeats", lambda *_: False)
 
     result = asyncio.run(module.generate_channel_post("QA only", "morning", "утренняя молитва"))
-    assert calls == ["claude-sonnet-5-5"]
+    assert calls == [("claude-sonnet-5-5", 520, {"thinking": {"type": "between_tools"}})]
     assert captured == [expected.strip()]
     assert result[0] == expected.strip()

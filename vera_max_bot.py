@@ -5616,6 +5616,8 @@ async def generate_channel_post(prompt, cta_key, rubric, visual_prompt_note="", 
                     claude_client.messages.create,
                     model="claude-sonnet-5-5",
                     max_tokens=520,
+                    # Sonnet 5.5 can consume this budget before writing a post.
+                    extra_body={"thinking": {"type": "between_tools"}},
                     system=system_prompt,
                     messages=[{"role": "user", "content": full_prompt}],
                 ),
